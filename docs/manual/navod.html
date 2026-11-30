@@ -147,7 +147,7 @@ svg { display: block; }
 </section>
 
 <!-- ============ 2 INSTALACE ============ -->
-<section class="page tight" style="font-size:8.0pt">
+<section class="page tight dense" style="font-size:8.0pt">
 <h2>2  Instalace a spuštění z Nuku</h2>
 <div class="cols">
 <div>
@@ -163,7 +163,7 @@ svg { display: block; }
 </table>
 <p>Stahuje se na pozadí do <code>JKrender/lib</code>, Nuke se mezitím dá používat. ffmpeg je LGPL build z <code>github.com/BtbN/FFmpeg-Builds</code>, ověřený proti SHA-256 z vydání. Nabídne se jen tehdy, když ho PC ještě nemá: ffmpeg na PATH nebo z WinGet se použije přednostně.</p>
 <p><b>Když odmítneš</b>, render funguje dál, jen bez náhledu EXR nebo bez kontroly a přehrávání filmů. Znovu se zeptá po smazání <code>lib/DECLINED</code> (numpy, OpenEXR) nebo <code>lib/DECLINED_FFMPEG</code> (ffmpeg) a restartu Nuka. Když stažení nevyjde, Nuke napíše proč a jak to nainstalovat ručně (<code>winget install ffmpeg</code>).</p>
-<p class="small dim">Nuke 16 a novější spouští okno ve vlastním Pythonu Nuka. Nuke 13–15 mají PySide2: nainstaluj Python 3.10 nebo novější a <code>pip install PySide6 psutil</code>, JKrender si ho najde (nebo nastav <code>JKRENDER_PYTHON</code>). Windows, macOS i Linux.</p>
+<p class="small dim">Nuke 16 a novější spouští okno ve vlastním Pythonu Nuka. Nuke 13–15 mají PySide2: nainstaluj Python 3.10 nebo novější a <code>pip install PySide6 psutil</code>, JKrender si ho najde (nebo nastav <code>JKRENDER_PYTHON</code>). Windows, macOS i Linux. Na macOS Mac při renderu neusne a App Nap ho nezpomalí.</p>
 <p class="small dim"><b>Nová verze:</b> JKrender ji nabídne při otevření (What's new, Update, Later) nebo přes Settings › <span class="btn">Check for updates</span>; složky <code>lib</code>, <code>log</code> a <code>settings</code> zůstanou. Pak restartuj Nuke.</p>
 </div>
 <div>
@@ -194,7 +194,7 @@ svg { display: block; }
 <!-- ============ 3 MAPA OKNA ============ -->
 <section class="page">
 <h2>3  Mapa okna</h2>
-<p>Okno má nahoře karty renderů a ovládací řádek, pod nimi čísla a mapu framů. Zbytek tvoří tři panely: vlevo <b>Output / Chunks / Details</b>, vpravo nahoře <b>Workers / Log</b> a vpravo dole taby <b>System / Job / Settings / Donation / Author</b>. Hranice mezi panely jde táhnout myší.</p>
+<p>Okno má nahoře karty renderů a ovládací řádek, pod nimi čísla a mapu framů. Zbytek tvoří tři panely: vlevo <b>Output / Chunks / Details</b>, vpravo nahoře <b>Workers / Log</b> a vpravo dole taby <b>System / Job / Settings / Manuals / Donation / Author</b>. Hranice mezi panely jde táhnout myší.</p>
 <div class="shot" id="map">
   <img src="shots/03_rendering_workers.png">
   <div class="n" style="left:12.4%;top:2.4%">1</div>
@@ -218,7 +218,7 @@ svg { display: block; }
   <div><span class="ni">7</span>Output: náhled framu s přehráváním.</div>
   <div><span class="ni">8</span>Output: filtr, kontroly, složka, mazání a seznam framů.</div>
   <div><span class="ni">9</span>Workers: časová osa každého Nuke procesu.</div>
-  <div><span class="ni">10</span>System: zátěž PC a tabulka procesů. Vedle něj taby Job, Settings, Donation a Author.</div>
+  <div><span class="ni">10</span>System: zátěž PC a tabulka procesů. Vedle něj taby Job, Settings, Manuals, Donation a Author.</div>
 </div>
 </section>
 
@@ -456,8 +456,8 @@ svg { display: block; }
 <tr><td>Kill at</td><td>RAM % a VRAM %. Paměť skoro plná: jeden proces se zavře hned, uprostřed framu. Napůl zapsaný frame se smaže a chunk se vrátí do fronty. Nikdy pod Reload Nuke at, takže reload přijde vždycky dřív. Když PC zamrzá ještě před tím, sniž ho.</td><td class="def">RAM 98 %, VRAM 98 %</td></tr>
 </table>
 <div class="box b small">VRAM pole jsou aktivní jen se zapnutým Use GPU. Paměť hlídá JKrender pořád, vypnout to nejde. Kapitola 13 popisuje všechna pravidla a časy.</div>
-<h3>Taby Donation a Author</h3>
-<p><b>Donation</b>: odkazy, kterými můžeš autora podpořit, když ti JKrender šetří čas (zatím PayPal). <b>Author</b>: Jan Kanta, odkazy na LinkedIn a GitHub.</p>
+<h3>Taby Manuals, Donation a Author</h3>
+<p><b>Manuals</b>: tlačítko s ikonou pro návod v každém jazyce; otevře PDF vedle JKrenderu, a když tam není, ten na GitHubu. <b>Donation</b>: PayPal a Revolut vedle sebe, každý s QR kódem k naskenování mobilem, když ti JKrender šetří čas a chceš autora podpořit. <b>Author</b>: Jan Kanta s fotkou, odkazy na web, LinkedIn a GitHub a proč JKrender vznikl.</p>
 </section>
 
 <!-- ============ 11 JAK NASTAVIT ============ -->

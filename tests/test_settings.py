@@ -135,7 +135,10 @@ check("no Memory Limit fields", not hasattr(win, "s_limit") and not hasattr(win,
 check("Reload Nuke at: RAM and VRAM side by side", win.s_reload_ram.parentWidget() is win.s_reload_vram.parentWidget())
 check("Kill at: RAM 98 %, VRAM 98 %", (win.s_kill_ram.value(), win.s_kill_vram.value()) == (98, 98))
 tabs = [win.sub_tabs.tabText(i) for i in range(win.sub_tabs.count())]
-check("tabs: System, Job, Settings, Donation, Author", tabs == ["System", "Job", "Settings", "Donation", "Author"], tabs)
+check("tabs: System, Job, Settings, Manuals, Donation, Author",
+      tabs == ["System", "Job", "Settings", "Manuals", "Donation", "Author"], tabs)
+check("Manuals: a button for each language", len(win.sub_tabs.widget(tabs.index("Manuals")).widget().findChildren(
+    QtWidgets.QToolButton)) == len(jk.MANUALS))
 import tempfile, pathlib
 tmp = pathlib.Path(tempfile.mkdtemp()) / "donation.json"
 tmp.write_text("{}", encoding="utf-8")  # the shipped donation.json has links in it: an empty one of the test's own

@@ -132,6 +132,10 @@ def main(args):
     for _ in range(max(1, min(threads // 3, 4))):
         threading.Thread(target=burner, daemon=True).start()
     sys.stdout.write("Nuke 16.0v9 (stand-in for tests)\n")
+    if sys.platform == "darwin":  # as jkrender_worker.out_of_background: leave the background priority a napped JKrender passed on
+        import ctypes
+        if ctypes.CDLL(None).setpriority(4, 0, 0) == 0:
+            print("JKrender: macOS background priority (App Nap) off for this Nuke")
     say("BOOT")
     time.sleep(load)
     ram = bytearray((200 + rnd.randrange(100)) * 1024 * 1024)

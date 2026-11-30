@@ -203,7 +203,7 @@ try:
     pump(1.5)
     shot("01_ready")
     sub(1)
-    w.sub_tabs.widget(1).grab().save(OUT + "/02c_job_panel.png")  # tabs: System, Job, Settings, Donation, Author
+    w.sub_tabs.widget(1).grab().save(OUT + "/02c_job_panel.png")  # tabs: System, Job, Settings, Manuals, Donation, Author
     paths_off_j("02c_job_panel", w.sub_tabs.widget(1))
     sub(2)
     shot("02_settings_ready")

@@ -90,7 +90,7 @@
 </section>
 
 <!-- ============ 2 ============ -->
-<section class="page tight" style="font-size:8.0pt">
+<section class="page tight dense" style="font-size:8.0pt">
 <h2>2  Instalación y arranque desde Nuke</h2>
 <div class="cols">
 <div>
@@ -106,7 +106,7 @@
 </table>
 <p>Se descargan en segundo plano a <code>JKrender/lib</code>; mientras tanto Nuke se puede usar. ffmpeg es la build LGPL de <code>github.com/BtbN/FFmpeg-Builds</code>, verificada con la lista SHA-256 de la versión. Solo se ofrece si el PC aún no tiene ninguno: un ffmpeg en el PATH o de WinGet se usa primero.</p>
 <p><b>Si lo rechazas</b>, el render sigue funcionando, solo sin vista previa EXR o sin comprobar y reproducir películas. Vuelve a preguntar si borras <code>lib/DECLINED</code> (numpy, OpenEXR) o <code>lib/DECLINED_FFMPEG</code> (ffmpeg) y reinicias Nuke. Si una descarga falla, Nuke dice por qué y cómo instalarlo a mano (<code>winget install ffmpeg</code>).</p>
-<p class="small dim">Nuke 16 y posteriores abren la ventana en el Python propio de Nuke. Nuke 13–15 traen PySide2: instala Python 3.10 o posterior y <code>pip install PySide6 psutil</code>, JKrender lo encuentra (o define <code>JKRENDER_PYTHON</code>). Windows, macOS y Linux.</p>
+<p class="small dim">Nuke 16 y posteriores abren la ventana en el Python propio de Nuke. Nuke 13–15 traen PySide2: instala Python 3.10 o posterior y <code>pip install PySide6 psutil</code>, JKrender lo encuentra (o define <code>JKRENDER_PYTHON</code>). Windows, macOS y Linux. En macOS el Mac no se duerme ni lo frena App Nap mientras renderiza.</p>
 <p class="small dim"><b>Nueva versión:</b> JKrender la ofrece al abrirse (What's new, Update, Later) o con Settings › <span class="btn">Check for updates</span>; las carpetas <code>lib</code>, <code>log</code> y <code>settings</code> se quedan. Luego reinicia Nuke.</p>
 </div>
 <div>
@@ -137,7 +137,7 @@
 <!-- ============ 3 ============ -->
 <section class="page">
 <h2>3  Mapa de la ventana</h2>
-<p>Arriba están las tarjetas de render y la fila de control, debajo los números y el mapa de frames. El resto son tres paneles: a la izquierda <b>Output / Chunks / Details</b>, arriba a la derecha <b>Workers / Log</b> y abajo a la derecha <b>System / Job / Settings / Donation / Author</b>. Los bordes entre paneles se pueden arrastrar.</p>
+<p>Arriba están las tarjetas de render y la fila de control, debajo los números y el mapa de frames. El resto son tres paneles: a la izquierda <b>Output / Chunks / Details</b>, arriba a la derecha <b>Workers / Log</b> y abajo a la derecha <b>System / Job / Settings / Manuals / Donation / Author</b>. Los bordes entre paneles se pueden arrastrar.</p>
 <div class="shot" id="map">
   <img src="shots/03_rendering_workers.png">
   <div class="n" style="left:12.4%;top:2.4%">1</div>
@@ -161,7 +161,7 @@
   <div><span class="ni">7</span>Output: vista previa de un frame con reproducción.</div>
   <div><span class="ni">8</span>Output: filtro, comprobaciones, carpeta, borrar y la lista de frames.</div>
   <div><span class="ni">9</span>Workers: línea de tiempo de cada proceso de Nuke.</div>
-<div><span class="ni">10</span>System: la carga del PC y la tabla de procesos. Al lado, las pestañas Job, Settings, Donation y Author.</div>
+<div><span class="ni">10</span>System: la carga del PC y la tabla de procesos. Al lado, las pestañas Job, Settings, Manuals, Donation y Author.</div>
 </div>
 </section>
 
@@ -399,8 +399,8 @@
 <tr><td>Kill at</td><td>RAM % y VRAM %. Memoria casi llena: un proceso se cierra enseguida, a mitad de frame. Su frame a medio escribir se borra y su chunk vuelve a la cola. Nunca por debajo de Reload Nuke at, así la recarga llega siempre antes. Bájalo si el PC se congela antes.</td><td class="def">RAM 98 %, VRAM 98 %</td></tr>
 </table>
 <div class="box b small">Los campos de VRAM solo funcionan con Use GPU activado. JKrender vigila la memoria siempre; no se puede desactivar. El capítulo 13 describe todas las reglas y tiempos.</div>
-<h3>Pestañas Donation y Author</h3>
-<p><b>Donation</b>: enlaces para apoyar al autor si JKrender te ahorra tiempo (por ahora PayPal). <b>Author</b>: Jan Kanta, enlaces a LinkedIn y GitHub.</p>
+<h3>Pestañas Manuals, Donation y Author</h3>
+<p><b>Manuals</b>: un botón con icono para el manual en cada idioma; abre el PDF junto a JKrender o, si no está, el de GitHub. <b>Donation</b>: PayPal y Revolut uno al lado del otro, cada uno con un código QR para escanear con el móvil, para apoyar al autor si JKrender te ahorra tiempo. <b>Author</b>: Jan Kanta con su foto, enlaces a su web, LinkedIn y GitHub, y por qué nació JKrender.</p>
 </section>
 
 <!-- ============ 11 ============ -->

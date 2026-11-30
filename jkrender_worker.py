@@ -26,6 +26,20 @@ def say(*parts):
     sys.stdout.flush()
 
 
+def out_of_background():
+    """macOS: a Nuke started by a JKrender that macOS had put in the background (App Nap: its window hidden or not in front)
+    inherits the lowest priority, 4, and renders on the efficiency cores of Apple silicon. Only the process itself can leave
+    it (setpriority(PRIO_DARWIN_PROCESS, 0, 0)); from outside macOS keeps it. True when it left it."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        import ctypes
+
+        return ctypes.CDLL(None).setpriority(4, 0, 0) == 0  # PRIO_DARWIN_PROCESS, this process, not PRIO_DARWIN_BG
+    except Exception:
+        return False
+
+
 def say_memory():
     """Nuke's cache in use and its limit (-c), in bytes; Nuke 16 has nuke.memory2."""
     try:
@@ -408,6 +422,8 @@ def render_range(writes, chunk, first, last, hooks):
 
 
 def main():
+    if out_of_background():
+        print("JKrender: macOS background priority (App Nap) off for this Nuke")
     say("BOOT")  # Nuke has started and run its start-up scripts: from here on it is JKrender's time
     script, original, names = (sys.argv[1:] + ["", "", ""])[:3]
     if os.environ.get("JKRENDER_ARGS"):

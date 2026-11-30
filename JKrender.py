@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""JKrender 1.0.32 — one Nuke render, split into chunks across several Nuke processes.
+"""JKrender 1.0.45 — one Nuke render, split into chunks across several Nuke processes.
 
 Started by the Nuke integration with a job file:  python JKrender.py <render folder>/job.json
 
@@ -54,7 +54,7 @@ try:
 except ImportError:
     psutil = None
 
-APP_VERSION = "1.0.32"
+APP_VERSION = "1.0.45"
 HOME_DIR = Path.home() / ".nuke" / "JKrender" / "settings"  # settings and state, per user, beside the program where Nuke installs it
 OLD_HOMES = (Path.home() / ".nuke" / "JKrender", Path.home() / ".jkrender")  # where they were in 0.93 (newer, so first), and before
 SETTINGS_FILE = HOME_DIR / "settings.json"
@@ -63,8 +63,9 @@ TEST_RESULTS = HOME_DIR / "test_results"  # and its tables, kept
 QUEUE_FILE = HOME_DIR / "queue.json"  # the cards while the window is open; still there on opening means it did not close properly
 WORKER_SCRIPT = Path(__file__).resolve().with_name("jkrender_worker.py")
 DONATION_FILE = Path(__file__).resolve().with_name("donation.json")  # what the Donation tab shows; empty ones do not
-AUTHOR = {"name": "Jan Kanta", "linkedin": "https://www.linkedin.com/in/jan-kanta-4a10b8133/",
+AUTHOR = {"name": "Jan Kanta", "web": "https://www.jankanta.com/", "linkedin": "https://www.linkedin.com/in/jan-kanta-4a10b8133/",
           "github": "https://github.com/JanKanta/JKrender"}
+MANUALS = (("en", "English"), ("cz", "Čeština"), ("de", "Deutsch"), ("es", "Español"), ("pl", "Polski"), ("ru", "Русский"))
 
 
 def html_escape(v):
@@ -953,6 +954,88 @@ def no_power_throttling(pid):
             kernel.CloseHandle(handle)
     except Exception:
         return False
+
+
+class KeepAwake:
+    """macOS: while a render runs the Mac does not go to sleep by itself (caffeinate -i: idle sleep off; the display may
+    still go dark, closing the lid still sleeps). caffeinate -w <JKrender's pid> ends by itself when JKrender ends, even
+    when it crashes. Elsewhere it does nothing."""
+
+    def __init__(self):
+        self.proc = None
+
+    def set(self, on):
+        """Awake or not; True while caffeinate holds the Mac awake."""
+        if sys.platform != "darwin":
+            return False
+        if on and (self.proc is None or self.proc.poll() is not None):
+            try:
+                self.proc = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                self.proc = None
+        elif not on and self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(2)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+            self.proc = None
+        return self.proc is not None
+
+
+class MacActivity:
+    """macOS: while a render runs, JKrender tells macOS it does work the user started (NSProcessInfo
+    beginActivityWithOptions, NSActivityUserInitiated), so App Nap does not slow it down when its window is hidden or not
+    in front: its clock would tick seldom, chunks would wait to be dealt out, and the Nuke processes it starts would
+    inherit the lowest priority (each one also leaves it itself, see jkrender_worker.out_of_background). Elsewhere it does
+    nothing."""
+
+    USER_INITIATED = 0x00FFFFFF  # NSActivityUserInitiated
+
+    def __init__(self):
+        self.token = None
+        self._objc = None
+
+    def _api(self):
+        if self._objc is None:
+            import ctypes
+
+            objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+            ctypes.cdll.LoadLibrary("/System/Library/Frameworks/Foundation.framework/Foundation")
+            objc.objc_getClass.restype = ctypes.c_void_p
+            objc.objc_getClass.argtypes = [ctypes.c_char_p]
+            objc.sel_registerName.restype = ctypes.c_void_p
+            objc.sel_registerName.argtypes = [ctypes.c_char_p]
+            send = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+            vp = ctypes.c_void_p
+            self._objc = dict(
+                cls=objc.objc_getClass, sel=objc.sel_registerName,
+                obj=ctypes.CFUNCTYPE(vp, vp, vp)(send),
+                text=ctypes.CFUNCTYPE(vp, vp, vp, ctypes.c_char_p)(send),
+                begin=ctypes.CFUNCTYPE(vp, vp, vp, ctypes.c_uint64, vp)(send),
+                end=ctypes.CFUNCTYPE(None, vp, vp, vp)(send))
+        return self._objc
+
+    def set(self, on):
+        """True while the activity is held."""
+        if sys.platform != "darwin":
+            return False
+        try:
+            o = self._api()
+            info = o["obj"](o["cls"](b"NSProcessInfo"), o["sel"](b"processInfo"))
+            if on and self.token is None:
+                reason = o["text"](o["cls"](b"NSString"), o["sel"](b"stringWithUTF8String:"), b"JKrender is rendering")
+                token = o["begin"](info, o["sel"](b"beginActivityWithOptions:reason:"), self.USER_INITIATED, reason)
+                self.token = o["obj"](token, o["sel"](b"retain")) if token else None
+            elif not on and self.token is not None:
+                o["end"](info, o["sel"](b"endActivity:"), self.token)
+                o["obj"](self.token, o["sel"](b"release"))
+                self.token = None
+        except Exception:
+            self.token = None
+        return self.token is not None
 
 
 def classify_error(text):
@@ -3933,6 +4016,8 @@ class RenderManager:
         self._vram_checked = 0.0
         self._last_vram_kill = 0.0
         self._cpu_idle_since = None
+        self.awake = KeepAwake()  # macOS: no sleep while a render runs
+        self.activity = MacActivity()  # macOS: no App Nap while a render runs
 
     @property
     def max_renders(self):
@@ -4617,6 +4702,12 @@ class RenderManager:
         changed = self._start_next() or changed
         self._admit()
         self._allocate()
+        busy = [e for e in self.engines if e.state in ("rendering", "finishing", "waiting")]
+        was = self.awake.proc is not None
+        self.activity.set(bool(busy))
+        if self.awake.set(bool(busy)) and not was:
+            for e in busy:
+                e.note("The Mac does not go to sleep while JKrender renders (the display may)", "ok")
         all_paused = any(e.state == "paused" for e in self.engines) and not any(
             e.state in ("rendering", "finishing") for e in self.engines)
         if all_paused and self.paused_at is None:
@@ -7308,6 +7399,7 @@ class MainWindow(QtWidgets.QMainWindow):
         settings_page = self._settings_tab()  # builds the Job tab too
         self.sub_tabs.addTab(self._job_scroll, "Job")
         self.sub_tabs.addTab(settings_page, "Settings")
+        self.sub_tabs.addTab(self._manuals_tab(), "Manuals")
         self.sub_tabs.addTab(self._donation_tab(), "Donation")
         self.sub_tabs.addTab(self._author_tab(), "Author")
         split.addWidget(self.sub_tabs)
@@ -7374,14 +7466,35 @@ class MainWindow(QtWidgets.QMainWindow):
         head = '<span style="font-size: 13pt; font-weight: 600; color: %s;">Support JKrender</span>' % C["accent"]
         parts = [head, html_escape(d.get("intro") or "JKrender is free. If it saves you time on your renders, you can support its work here.")]
         shown = 0
+        row = QtWidgets.QWidget()  # Ko-fi, PayPal, Revolut side by side, each with its QR code under its link
+        row_lay = QtWidgets.QHBoxLayout(row)
+        row_lay.setContentsMargins(0, 0, 0, 0)
+        row_lay.setSpacing(32)
         for key, title in (("kofi", "Ko-fi (card, from anywhere)"), ("paypal", "PayPal"), ("revolut", "Revolut")):
             link = (d.get(key) or "").strip()
             if not link:
                 continue
             url = link if link.startswith("http") else "https://" + link
-            parts.append('<b>%s</b><br><a href="%s" style="color: %s;">%s</a>' % (title, html_escape(url), C["accent"], html_escape(link)))
-            parts += self._qr_widget(d.get(key + "_qr"))
+            # a long link (a donate button's, with its id) reads as what it does; a short one as itself
+            text = link if len(link) <= 40 else "Donate with %s" % title.split(" (")[0]
+            col = QtWidgets.QWidget()
+            col_lay = QtWidgets.QVBoxLayout(col)
+            col_lay.setContentsMargins(0, 0, 0, 0)
+            col_lay.setSpacing(8)
+            lab = QtWidgets.QLabel('<b>%s</b><br><a href="%s" style="color: %s;">%s</a>' % (
+                title, html_escape(url), C["accent"], html_escape(text)))
+            lab.setTextFormat(QtCore.Qt.RichText)
+            lab.setOpenExternalLinks(True)
+            lab.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
+            col_lay.addWidget(lab)
+            for qr in self._qr_widget(d.get(key + "_qr")):
+                col_lay.addWidget(qr)
+            col_lay.addStretch(1)
+            row_lay.addWidget(col)
             shown += 1
+        if shown:
+            row_lay.addStretch(1)
+            parts.append(row)
         if (d.get("bank_iban") or "").strip():
             lines = ["<b>Bank transfer</b>", "IBAN: %s" % html_escape(d["bank_iban"].strip())]
             if (d.get("bank_name") or "").strip():
@@ -7409,18 +7522,126 @@ class MainWindow(QtWidgets.QMainWindow):
         lab.setPixmap(pix.scaled(180, 180, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
         return [lab]
 
+    @staticmethod
+    def _round_photo(path, size=96):
+        """The picture at path cut to a circle, size points wide (drawn at twice that for a sharp HiDPI screen); None
+        when it is not there."""
+        src = QtGui.QPixmap(str(path))
+        if src.isNull():
+            return None
+        n = size * 2
+        src = src.scaled(n, n, QtCore.Qt.KeepAspectRatioByExpanding, QtCore.Qt.SmoothTransformation)
+        out = QtGui.QPixmap(n, n)
+        out.fill(QtCore.Qt.transparent)
+        p = QtGui.QPainter(out)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        clip = QtGui.QPainterPath()
+        clip.addEllipse(0, 0, n, n)
+        p.setClipPath(clip)
+        p.drawPixmap((n - src.width()) // 2, (n - src.height()) // 2, src)
+        p.end()
+        out.setDevicePixelRatio(2.0)
+        return out
+
+    @staticmethod
+    def _manual_icon(code, size=40):
+        """A page with a folded corner and the language's code on it: the icon of one manual."""
+        out = QtGui.QPixmap(size * 2, size * 2)
+        out.setDevicePixelRatio(2.0)
+        out.fill(QtCore.Qt.transparent)
+        p = QtGui.QPainter(out)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        w, h = size * 0.72, size * 0.92
+        x, y = (size - w) / 2, (size - h) / 2
+        fold = w * 0.32
+        page = QtGui.QPainterPath()
+        page.moveTo(x, y)
+        page.lineTo(x + w - fold, y)
+        page.lineTo(x + w, y + fold)
+        page.lineTo(x + w, y + h)
+        page.lineTo(x, y + h)
+        page.closeSubpath()
+        accent = QtGui.QColor(C["accent"])
+        p.setPen(QtGui.QPen(accent, 1.4))
+        p.setBrush(QtGui.QColor(C["panel"]))
+        p.drawPath(page)
+        p.setBrush(accent)
+        p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(x + w - fold, y), QtCore.QPointF(x + w - fold, y + fold),
+                                       QtCore.QPointF(x + w, y + fold)]))
+        font = p.font()
+        font.setBold(True)
+        font.setPixelSize(int(size * 0.28))
+        p.setFont(font)
+        p.setPen(accent)
+        p.drawText(QtCore.QRectF(x, y + fold, w, h - fold), QtCore.Qt.AlignCenter, code.upper())
+        p.end()
+        return QtGui.QIcon(out)
+
+    def _manuals_row(self):
+        """One button per manual: the PDF next to JKrender (docs/), or on GitHub when this copy has none."""
+        row = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        for code, language in MANUALS:
+            b = QtWidgets.QToolButton()
+            b.setIcon(self._manual_icon(code))
+            b.setIconSize(QtCore.QSize(40, 40))
+            b.setText(language)
+            b.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
+            b.setAutoRaise(True)
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setToolTip("The manual in %s (PDF)" % language)
+            b.clicked.connect(lambda _=False, c=code: self._open_manual(c))
+            lay.addWidget(b)
+        lay.addStretch(1)
+        return row
+
+    @staticmethod
+    def _open_manual(code):
+        name = "JKrender_manual_%s.pdf" % code
+        local = DONATION_FILE.parent / "docs" / name
+        url = QtCore.QUrl.fromLocalFile(str(local)) if local.is_file() else QtCore.QUrl(
+            AUTHOR["github"] + "/blob/main/docs/" + name)
+        QtGui.QDesktopServices.openUrl(url)
+
     def _author_tab(self):
-        """Author: who made JKrender and where to find him."""
+        """Author: who made JKrender, his photo (docs/author.jpg), why JKrender exists, the manuals, where to find him."""
         a = AUTHOR
         head = '<span style="font-size: 13pt; font-weight: 600; color: %s;">%s</span>' % (C["accent"], html_escape(a["name"]))
         link = '<a href="%s" style="color: %s;">%s</a>'
+        top = QtWidgets.QWidget()
+        top_lay = QtWidgets.QHBoxLayout(top)
+        top_lay.setContentsMargins(0, 0, 0, 0)
+        top_lay.setSpacing(16)
+        photo = self._round_photo(DONATION_FILE.parent / "docs" / "author.jpg")
+        if photo is not None:
+            pic = QtWidgets.QLabel()
+            pic.setPixmap(photo)
+            pic.setFixedSize(96, 96)
+            top_lay.addWidget(pic)
+        names = QtWidgets.QLabel("%s<br>Author of JKrender %s.<br>%s<br>%s<br>%s" % (
+            head, APP_VERSION, link % (a["web"], C["accent"], "www.jankanta.com"),
+            link % (a["linkedin"], C["accent"], "LinkedIn"), link % (a["github"], C["accent"], "JKrender on GitHub")))
+        names.setTextFormat(QtCore.Qt.RichText)
+        names.setOpenExternalLinks(True)
+        names.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
+        names.setToolTip("%s\n%s\n%s" % (a["web"], a["linkedin"], a["github"]))
+        top_lay.addWidget(names, 1)
         return self._page([
-            head,
-            "Author of JKrender %s." % APP_VERSION,
-            "<b>LinkedIn</b><br>" + link % (a["linkedin"], C["accent"], a["linkedin"]),
-            "<b>JKrender on GitHub</b><br>" + link % (a["github"], C["accent"], a["github"]) +
-            "<br>The manuals, what changed in each version, and where to report a bug.",
+            top,
+            "<b>Why JKrender</b><br>I made JKrender out of frustration. Rendering on my own workstation, one Nuke "
+            "never used the power the PC had, and a render took several times longer than it had to. Nuke also seems "
+            "to handle its cache badly: without reloading Nuke (clearing the cache is not enough), how fast a render "
+            "goes is a roll of the dice. JKrender runs several Nukes side by side, reloads them when needed, watches "
+            "the memory and checks every frame.",
         ])
+
+    def _manuals_tab(self):
+        """Manuals: a button with an icon for each language's PDF."""
+        head = '<span style="font-size: 13pt; font-weight: 600; color: %s;">Manuals</span>' % C["accent"]
+        return self._page([head, "Every button and setting explained, as a PDF. Click a language to open it.",
+                           self._manuals_row()])
 
     def _settings_tab(self):
         """Settings: General, Performance and Optimization. Builds the Job tab too (Job, Processes and Chunks): self._job_scroll.

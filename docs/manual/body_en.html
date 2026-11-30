@@ -90,7 +90,7 @@
 </section>
 
 <!-- ============ 2 INSTALL ============ -->
-<section class="page tight" style="font-size:8.0pt">
+<section class="page tight dense" style="font-size:8.0pt">
 <h2>2  Installing and starting from Nuke</h2>
 <div class="cols">
 <div>
@@ -106,7 +106,7 @@
 </table>
 <p>They download in the background into <code>JKrender/lib</code>; Nuke can be used meanwhile. ffmpeg is the LGPL build from <code>github.com/BtbN/FFmpeg-Builds</code>, checked against the release's SHA-256 list. It is offered only when the PC has none yet: an ffmpeg on PATH or from WinGet is used first.</p>
 <p><b>If you decline</b>, rendering still works, just without the EXR preview or without checking and playing movies. It asks again once you delete <code>lib/DECLINED</code> (numpy, OpenEXR) or <code>lib/DECLINED_FFMPEG</code> (ffmpeg) and restart Nuke. When a download fails, Nuke says why and how to install it by hand (<code>winget install ffmpeg</code>).</p>
-<p class="small dim">Nuke 16 and later run the window in Nuke's own Python. Nuke 13–15 ship PySide2: install Python 3.10 or later with <code>pip install PySide6 psutil</code> and JKrender finds it (or set <code>JKRENDER_PYTHON</code>). Windows, macOS and Linux.</p>
+<p class="small dim">Nuke 16 and later run the window in Nuke's own Python. Nuke 13–15 ship PySide2: install Python 3.10 or later with <code>pip install PySide6 psutil</code> and JKrender finds it (or set <code>JKRENDER_PYTHON</code>). Windows, macOS and Linux. On macOS the Mac stays awake and out of App Nap while it renders.</p>
 <p class="small dim"><b>A new version:</b> JKrender offers it when it opens (What's new, Update, Later) or with Settings › <span class="btn">Check for updates</span>; the <code>lib</code>, <code>log</code> and <code>settings</code> folders stay. Then restart Nuke.</p>
 </div>
 <div>
@@ -137,7 +137,7 @@
 <!-- ============ 3 MAP ============ -->
 <section class="page">
 <h2>3  Map of the window</h2>
-<p>At the top are the render cards and the control row, under them the numbers and the frame map. The rest is three panels: <b>Output / Chunks / Details</b> on the left, <b>Workers / Log</b> top right and <b>System / Job / Settings / Donation / Author</b> bottom right. The borders between the panels can be dragged.</p>
+<p>At the top are the render cards and the control row, under them the numbers and the frame map. The rest is three panels: <b>Output / Chunks / Details</b> on the left, <b>Workers / Log</b> top right and <b>System / Job / Settings / Manuals / Donation / Author</b> bottom right. The borders between the panels can be dragged.</p>
 <div class="shot" id="map">
   <img src="shots/03_rendering_workers.png">
   <div class="n" style="left:12.4%;top:2.4%">1</div>
@@ -161,7 +161,7 @@
   <div><span class="ni">7</span>Output: preview of a frame with playback.</div>
   <div><span class="ni">8</span>Output: filter, checks, folder, delete and the list of frames.</div>
   <div><span class="ni">9</span>Workers: a timeline of every Nuke process.</div>
-<div><span class="ni">10</span>System: the PC load and the process table. Beside it the Job, Settings, Donation and Author tabs.</div>
+<div><span class="ni">10</span>System: the PC load and the process table. Beside it the Job, Settings, Manuals, Donation and Author tabs.</div>
 </div>
 </section>
 
@@ -399,8 +399,8 @@
 <tr><td>Kill at</td><td>RAM % and VRAM %. Memory nearly full: one process closes at once, mid-frame. Its half-written frame is deleted and its chunk goes back to the queue. Never under Reload Nuke at, so the reload always comes first. Lower it if the PC freezes before.</td><td class="def">RAM 98 %, VRAM 98 %</td></tr>
 </table>
 <div class="box b small">The VRAM fields work only with Use GPU on. JKrender always watches the memory; it cannot be turned off. Chapter 13 describes every rule and time.</div>
-<h3>Donation and Author tabs</h3>
-<p><b>Donation</b>: links to support the author when JKrender saves you time (PayPal for now). <b>Author</b>: Jan Kanta, links to LinkedIn and GitHub.</p>
+<h3>Manuals, Donation and Author tabs</h3>
+<p><b>Manuals</b>: a button with an icon for the manual in each language; it opens the PDF next to JKrender, or the one on GitHub when it is not there. <b>Donation</b>: PayPal and Revolut side by side, each with a QR code to scan with a phone, to support the author when JKrender saves you time. <b>Author</b>: Jan Kanta with his photo, links to his website, LinkedIn and GitHub, and why JKrender was made.</p>
 </section>
 
 <!-- ============ 11 HOW TO SET UP ============ -->

@@ -18,6 +18,7 @@ and skips itself while any Nuke is open (`JKRENDER_TESTS_BESIDE_NUKE=1` runs it 
 |---|---|
 | `test_disk_checks` | a render opening with frames whole, missing, cut off, empty; Check frames says the same; frames checked when a render ends, then the pixels; Stop |
 | `test_delete_frames` | Delete after Render, Stop, Render, Stop: every frame and chunk not rendered again, and the frame bar redrawn |
+| `test_keep_awake` | macOS: caffeinate holds the Mac awake and an activity keeps App Nap off while a render runs, both end on Stop and when it is done; Nuke processes started by a JKrender in the background leave its lowest priority |
 | `test_render_again` | Render again on one and on several renders, finished or stopped: Only missing, All frames again, Cancel; card numbers by place, no gaps |
 | `test_memory` | Reload Nuke at and Kill at for RAM and VRAM: closing, coming back, a full card, a card so full no frame finishes, processes stalled on a full card just under the limit, the biggest process reloading for a place that waits 15 s, Reload Nuke after 30 s, the State text |
 | `test_fresh_nuke` | Reload Nuke: Never, When memory is full, After every chunk; same places, State, timeline |
@@ -28,7 +29,7 @@ and skips itself while any Nuke is open (`JKRENDER_TESTS_BESIDE_NUKE=1` runs it 
 | `test_output_layout` | Output in a low window: the player bar and the frame info stay under the preview, never on it |
 | `test_exr_preview` | the EXR preview shows the format: a smaller bbox in its place on black, an overscan bbox cut to the format; the right-click switch to the bbox alone |
 | `test_process_menu` | the process menu: one process less while paused, while closing for a limit, while waiting to come back |
-| `test_robust` | a Nuke process crashing mid-chunk, JKrender going down and coming back, a second JKrender handing over, Czech letters in paths, a crash never turns the card red (also while it renders), red with a broken frame |
+| `test_robust` | a Nuke process crashing mid-chunk, JKrender going down and coming back, a second JKrender handing over, Czech letters and spaces in paths (as Finder writes them, NFD), a crash never turns the card red (also while it renders), red with a broken frame |
 | `test_disk_stall` | processes held up together: three or more slow frames ending at the same moment, twice, warn once about the disk; slow frames apart, two processes, first frames: nothing |
 | `test_frame_retries` | retries per frame: a frame that always fails is given up alone and the rest of its chunk renders; frames failing once each in one chunk all get their tries; nothing rendering stops after three frames |
 | `test_workers_gap` | Workers cuts out the time with no process between two renders, a mark stands there; shorter pauses stay; chunk tooltips still find their frames |

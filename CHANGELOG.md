@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.0.45 — 2026-11-30
 
-- Delete after a Stop: the frame bar kept the colours of the deleted frames until something else redrew it (it redraws on its own only while rendering or when a check reports). It now redraws at once, the Workers timeline too.
+- **Manuals have a tab of their own:** a button with an icon for each language opens its manual (the PDF next to JKrender, or the one on GitHub).
+- **Donation:** PayPal and Revolut side by side, each with a QR code to scan with a phone.
+- **Author:** the author's photo, website, LinkedIn and GitHub, and why JKrender exists.
+- **macOS:** the Mac does not go to sleep while JKrender renders, and App Nap no longer slows a render when the JKrender window is hidden or not in front.
+- **Delete after a Stop:** the frame bar redraws at once instead of keeping the colours of the deleted frames.
+- **The manual in six languages is up to date**, with new pictures.
 
 ## 1.0.32 — 2026-11-27
 

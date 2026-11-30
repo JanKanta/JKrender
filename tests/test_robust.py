@@ -135,6 +135,21 @@ wait(lambda: e3.state in ("done", "failed", "stopped"), 120)
 check("done", e3.state == "done", (e3.state, [x[1] for x in e3.log][-5:]))
 check("all 6 frames on disk", len(files(job3)) == 6, files(job3))
 
+say("Spaces, and Czech letters the way Finder writes them (NFD: c + caron); on macOS the job opened by its path with the "
+    "letters whole (NFC), as Nuke sends it")
+import unicodedata
+folder = RUN + unicodedata.normalize("NFD", "/Práce s mezerou/Žluťoučký kůň")
+job4 = make_job(unicodedata.normalize("NFC", "sh040 č"), 1001, 1006, folder=folder)
+# only macOS takes the two forms for one name: on Windows and Linux they are two names, and the NFC path finds no job
+win.add_job(unicodedata.normalize("NFC", job4) if sys.platform == "darwin" else job4, auto=False)
+e4 = win.manager.engines[-1]
+win.select(e4)
+win._start()
+wait(lambda: e4.state in ("done", "failed", "stopped"), 120)
+check("done", e4.state == "done", (e4.state, [x[1] for x in e4.log][-5:]))
+check("all 6 frames on disk and found", len(files(job4)) == 6 and all(fr.state == "done" for fr in e4.frames.values()),
+      (files(job4), sorted({fr.state for fr in e4.frames.values()})))
+
 say("Local ports under 49152 (1.0.6): Windows keeps ranges above it for Hyper-V and WSL, where nothing may listen")
 src = io.open(os.path.join(os.path.dirname(jk.__file__), "JKrender.py"), encoding="utf-8").read()
 own = int(re.search(r'APP_PORT = int\(os.environ.get\("JKRENDER_PORT"\) or (\d+)\)', src).group(1))
