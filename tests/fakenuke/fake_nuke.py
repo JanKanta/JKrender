@@ -10,6 +10,7 @@ Environment, for the tests:
   FAKE_CRASH_FRAME  the process exits without a word when it starts this frame, the first time only (a crash mid-chunk)
   FAKE_FAIL_FRAMES  frames (1005,1007) that throw every time: JKR FAIL, as the worker after its three tries
   FAKE_FLAKY_FRAMES frames that throw the first time only
+  FAKE_MISSING      with FAKE_FAIL_FRAMES: the frames fail as Nuke does on a missing file, Read7 reading this path
   FAKE_BEFORE_SECS  beforeRender hooks taking that long before the process's first frame: JKR BEFORE 1 <secs>
   FAKE_FRAME_HOOKS  1: the Write's per-frame hooks, JKR FRAMEHOOKS <frame> beforeFrameRender=0.010 afterFrameRender=0.020
   FAKE_HOOKS        afterRender hooks the script holds (JKR HOOKS; 0 in Test this script, as the worker). AFTER adds a
@@ -186,6 +187,12 @@ def main(args):
                         fail_now = False
                 else:
                     fail_now = f in fail_at
+                if fail_now and os.environ.get("FAKE_MISSING"):  # as Nuke when a Read's file is not there
+                    err = "Read7: %s: Read error: No such file or directory" % os.environ["FAKE_MISSING"]
+                    sys.stdout.write("[11:09.45] ERROR: %s\n" % err)
+                    say("FAIL %s %d %s" % (c[1], f, err))
+                    failed = True
+                    break
                 if fail_now:
                     say("FAIL %s %d stand-in error on frame %d" % (c[1], f, f))
                     failed = True

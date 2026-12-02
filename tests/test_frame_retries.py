@@ -45,4 +45,22 @@ job, e = render("allbad", {"FAKE_FAIL_FRAMES": ",".join(str(f) for f in range(10
 check("stopped as failed", e.state == "failed" and "frames failed and no frame rendered" in e.error, (e.state, e.error))
 check("not every frame tried", len([f for f, fr in e.frames.items() if fr.state == "failed"]) < 12,
       sorted(f for f, fr in e.frames.items() if fr.state == "failed"))
+
+say("A file the script reads is missing (1.0.46): it stops at the first failed frame and the bar names the file")
+gone = "F:/no/such/plates/FXR_COM/plate.1001.exr"
+job, e = render("missing", {"FAKE_FAIL_FRAMES": ",".join(str(f) for f in range(1001, 1013)), "FAKE_MISSING": gone})
+check("stopped as failed", e.state == "failed", (e.state, e.error))
+check("the error names the node and the file", "Read7: " + gone in e.error and "not there" in e.error, e.error)
+check("no frame was tried a second time", all(fr.attempts <= 1 for fr in e.frames.values()),
+      {f: fr.attempts for f, fr in e.frames.items() if fr.attempts > 1})
+chunks = [(w.name, s[1], s[4]) for w in e.workers.values() for s in w.segments if s[0] == "chunk"]
+check("the chunks it stopped end red too, not as stopped by hand (1.0.48)",
+      chunks and all(st == "failed" for _, _, st in chunks), chunks)
+wait(lambda: not win.banner.isHidden() and gone in win.banner.text(), 10)
+check("the bar shows it", not win.banner.isHidden() and gone in win.banner.text(), win.banner.text())
+check("missing_files reads Nuke's lines, not the ERROR: in front",
+      jk.missing_files("[11:09.45] ERROR: Read1: F://a//FXR/b.1295.exr: Read error: No such file or directory\n"
+                       "[11:09.45] ERROR: SLATE.Read12: /mnt/x/c.exr: Read error: No such file or directory\n"
+                       "[11:09.46] ERROR: Read1: F://a//FXR/b.1296.exr: Read error: No such file or directory")
+      == ["Read1: F://a//FXR/b.1295.exr", "SLATE.Read12: /mnt/x/c.exr"])
 finish()

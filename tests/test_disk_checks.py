@@ -122,4 +122,19 @@ before = len(e.log)
 e._on_pixels(e.pixels_run, 1004, e.frames[1004].pixels)
 notes = [x[1] for x in list(e.log)[before:]]
 check("two shot frames the same are reported", any("exactly the same" in n and "1004" in n for n in notes), notes)
+say("Check frames on whole frames waiting to render again: on disk, queued again, not broken (1.0.49)")
+win.select(e)
+for f in (1001, 1002, 1003):  # as a render of every frame again, stopped before it reached them
+    fr = e.frames[f]
+    fr.old = fr.copy()
+    fr.old.old = None
+    fr.state, fr.checks = "queued", {}
+e.verify_all()
+wait(lambda: (e.tick() or True) and e.pending_checks == 0, 10)
+pump(0.1)
+s2 = states()
+check("whole ones: on disk, queued again", all(s2[f] == "on disk, queued again" for f in (1001, 1002, 1003)), s2)
+check("the broken ones still broken", s2[1005] == s2[1006] == "broken on disk", (s2[1005], s2[1006]))
+probs = sorted(states("Problems"))  # 1001 and 1004 are there for their pixels, from above
+check("Problems: not the whole ones waiting", 1002 not in probs and 1003 not in probs and {1005, 1006} <= set(probs), probs)
 finish()

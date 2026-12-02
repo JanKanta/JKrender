@@ -16,7 +16,7 @@ and skips itself while any Nuke is open (`JKRENDER_TESTS_BESIDE_NUKE=1` runs it 
 
 | Test | What it checks |
 |---|---|
-| `test_disk_checks` | a render opening with frames whole, missing, cut off, empty; Check frames says the same; frames checked when a render ends, then the pixels; Stop |
+| `test_disk_checks` | a render opening with frames whole, missing, cut off, empty; Check frames says the same; frames checked when a render ends, then the pixels; Stop; whole frames waiting to render again are not broken after Check frames |
 | `test_delete_frames` | Delete after Render, Stop, Render, Stop: every frame and chunk not rendered again, and the frame bar redrawn |
 | `test_keep_awake` | macOS: caffeinate holds the Mac awake and an activity keeps App Nap off while a render runs, both end on Stop and when it is done; Nuke processes started by a JKrender in the background leave its lowest priority |
 | `test_render_again` | Render again on one and on several renders, finished or stopped: Only missing, All frames again, Cancel; card numbers by place, no gaps |
@@ -31,7 +31,7 @@ and skips itself while any Nuke is open (`JKRENDER_TESTS_BESIDE_NUKE=1` runs it 
 | `test_process_menu` | the process menu: one process less while paused, while closing for a limit, while waiting to come back |
 | `test_robust` | a Nuke process crashing mid-chunk, JKrender going down and coming back, a second JKrender handing over, Czech letters and spaces in paths (as Finder writes them, NFD), a crash never turns the card red (also while it renders), red with a broken frame |
 | `test_disk_stall` | processes held up together: three or more slow frames ending at the same moment, twice, warn once about the disk; slow frames apart, two processes, first frames: nothing |
-| `test_frame_retries` | retries per frame: a frame that always fails is given up alone and the rest of its chunk renders; frames failing once each in one chunk all get their tries; nothing rendering stops after three frames |
+| `test_frame_retries` | retries per frame: a frame that always fails is given up alone and the rest of its chunk renders; frames failing once each in one chunk all get their tries; nothing rendering stops after three frames; a missing file the script reads stops it at the first failed frame and the bar names it |
 | `test_workers_gap` | Workers cuts out the time with no process between two renders, a mark stands there; shorter pauses stay; chunk tooltips still find their frames |
 | `test_update` | updates on a click against a local stand-in for GitHub: the window at start, What's new, Don't show this again, Update installs over the folder keeping lib, log and settings with a backup; refused while rendering, for a broken zip, another version's zip and a git clone |
 | `test_render_hooks` | a pipeline's afterRender hooks run once, when every frame is on disk, in the process that rendered the last chunk, which closes after them; the render waits for them; a hook that fails, a Nuke that ends while they run, Stop; no hooks, no change |

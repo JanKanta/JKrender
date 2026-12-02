@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.50 — 2026-12-02
+
+- A file the script reads is missing: the render stops at the first failed frame, and the bar says which Read and
+  which path it could not find (every Read Nuke reported, if more than one). Before, each frame took three fresh Nukes
+  before the render gave up, and the bar only said that frames failed. Once frames have rendered, a missing file stays
+  a failure of that frame alone, as before (a plate shorter than the range).
+- Workers: a frame that fails is tried again in the same Nuke, and its Write runs its beforeRender hooks again, as in
+  Nuke. Each such run is now a small block where it ran instead of a long purple block over the whole failed try, and
+  the Log says "again, to try frame N again".
+- Workers: when a render stops as failed, the chunks the other processes were still on end red too, not as if stopped
+  by hand.
+- Output: Check frames after a stopped render of every frame again no longer marks the whole frames still waiting to
+  render again as "broken on disk". They show "on disk, queued again" and stay out of Problems.
+
 ## 1.0.45 — 2026-11-30
 
 - **Manuals have a tab of their own:** a button with an icon for each language opens its manual (the PDF next to JKrender, or the one on GitHub).

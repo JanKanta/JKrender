@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""JKrender 1.0.45 — one Nuke render, split into chunks across several Nuke processes.
+"""JKrender 1.0.50 — one Nuke render, split into chunks across several Nuke processes.
 
 Started by the Nuke integration with a job file:  python JKrender.py <render folder>/job.json
 
@@ -54,7 +54,7 @@ try:
 except ImportError:
     psutil = None
 
-APP_VERSION = "1.0.45"
+APP_VERSION = "1.0.50"
 HOME_DIR = Path.home() / ".nuke" / "JKrender" / "settings"  # settings and state, per user, beside the program where Nuke installs it
 OLD_HOMES = (Path.home() / ".nuke" / "JKrender", Path.home() / ".jkrender")  # where they were in 0.93 (newer, so first), and before
 SETTINGS_FILE = HOME_DIR / "settings.json"
@@ -1063,6 +1063,20 @@ def classify_error(text):
     if any(("license" in l or "licence" in l) and any(w in l for w in ("error", "fail", "unavailable", "expired")) for l in err):
         return "Licence"
     return "Nuke error"
+
+
+_MISSING_RE = re.compile(r"([A-Za-z_][\w.]*): ((?:[A-Za-z]:)?[/\\].+?): Read error: No such file or directory")
+
+
+def missing_files(*texts):
+    """The files Nuke could not find, from its "Read1: <path>: Read error: No such file or directory" lines: one
+    "node: path" per node, in the order Nuke met them. The path must start with a drive or a slash, so the "ERROR:" in
+    front of a line is not taken for the node."""
+    found = {}
+    for text in texts:
+        for node, path in _MISSING_RE.findall(text or ""):
+            found.setdefault(node, path)
+    return ["%s: %s" % item for item in found.items()]
 
 
 def parse_frames(text):
@@ -2515,11 +2529,12 @@ class RenderEngine:
             self.held, self.restart_ids = set(), []
             self.refresh_ids = []
 
-    def stop(self, reason="Stopped by user"):
+    def stop(self, reason="Stopped by user", seg="stopped"):
+        """seg "failed": the render stops as failed (1.0.48), the chunks still running end red on the timeline"""
         self.scope = None
         self._end_pause()
         for w in list(self.workers.values()):
-            self._kill(w, requeue=True, note="stopped")
+            self._kill(w, requeue=True, note="stopped", seg=seg)
         self._clean_temp()
         self.state = "stopped"
         self.ended = time.time()
@@ -2707,7 +2722,7 @@ class RenderEngine:
                 pass
             self.events.put(("exit", w, w.proc.returncode))
 
-    def _kill(self, w, requeue, note):
+    def _kill(self, w, requeue, note, seg=None):
         if w.state == "gone":
             return
         self._after_lost(w, "closed (%s)" % note, seg="stopped")
@@ -2725,7 +2740,7 @@ class RenderEngine:
                 self.frames[w.frame].state = "queued"
         if w.chunk is not None and requeue:
             self._requeue(w.chunk, count_attempt=False)
-        w.close_segment(note)
+        w.close_segment(seg or note)  # seg: how its block ends on the timeline, when not as the note says
         w.state = "gone"
         w.chunk = None
         w.frame = None
@@ -3234,11 +3249,23 @@ class RenderEngine:
                 ran, secs = int(rest[0]), float(rest[1])
             except (IndexError, ValueError):
                 ran, secs = 0, 0.0
-            self.note("%s ran the beforeRender hooks (%d) in %.2f s" % (w.name, ran, secs),
-                      "warn" if secs >= SLOW_HOOK else "ev")
             label = "beforeRender %.2f s" % secs
             last = w.segments[-1] if w.segments else None
-            if last is not None and last[0] == "chunk" and last[3] is None:
+            # 1.0.47: a frame that failed is tried again in this Nuke and its Write gets its beforeRender again, as in
+            # Nuke. Its chunk already has its hooks block: this one is drawn where it ran, the chunk's start stays,
+            # else the block would swallow the failed try and the wait before the next one
+            again = False
+            if last is not None and last[0] == "chunk":
+                for s in reversed(w.segments[:-1]):  # the hooks blocks just before the chunk: its first one ends at its start
+                    if s[0] != "before":
+                        break
+                    again = again or s[3] == last[2]
+            self.note("%s ran the beforeRender hooks (%d) in %.2f s%s" % (
+                w.name, ran, secs, " again, to try frame %s again" % w.frame if again else ""),
+                "warn" if secs >= SLOW_HOOK else "ev")
+            if again:
+                w.segments.insert(len(w.segments) - 1, ["before", label, now - secs, now, "done"])
+            elif last is not None and last[0] == "chunk" and last[3] is None:
                 # between the script load and the frames: from the chunk handed out to the hooks done; the chunk's
                 # block starts after them and stays the last segment (its record moves with its start)
                 start = last[2]
@@ -3356,6 +3383,15 @@ class RenderEngine:
                 self._requeue(c, error="%s: %s" % (reason, msg), frame=frame)
             # The retry gets a fresh Nuke: whatever broke stays with this one.
             self._quit(w, "after a failed frame")
+            missing = missing_files("".join(w.tail), msg) if reason == "Missing file" else []
+            if missing and not self.done_times and self.state == "rendering":
+                # 1.0.46: a file the script reads is not there and no frame has come out yet: every frame would meet it
+                # again, so stop now and name it, rather than three fresh Nukes a frame before giving up
+                self.error = "Render stopped, the script reads %s not there: %s. Fix the path in the script, then Render." % (
+                    "a file that is" if len(missing) == 1 else "%d files that are" % len(missing), ";  ".join(missing))
+                self.stop(self.error, seg="failed")
+                self.state = "failed"
+                return
             self._stop_if_nothing_renders()
         elif kind == "ERROR":
             w.error = " ".join(rest)
@@ -3377,7 +3413,7 @@ class RenderEngine:
         lost = sum(len(c.frames) for c in failed)
         if lost >= 3 and not self.done_times and self.state == "rendering":
             self.error = "%d frames failed and no frame rendered: %s" % (lost, failed[0].error)
-            self.stop("Render stopped: " + self.error)
+            self.stop("Render stopped: " + self.error, seg="failed")
             self.state = "failed"
 
     def _on_exit(self, w, code):
@@ -3417,7 +3453,7 @@ class RenderEngine:
             self.note("!! %s exited while opening the script (code %s): %s" % (w.name, code, reason), "err")
             if not self.ever_ready and self.load_failures >= min(2, max(1, self.workers_target)):
                 self.error = "Nuke could not open the script: %s. See the %s log." % (reason, w.name)
-                self.stop("Render stopped: " + self.error)
+                self.stop("Render stopped: " + self.error, seg="failed")
                 self.state = "failed"
         else:
             self.crashes += 1
@@ -3425,7 +3461,7 @@ class RenderEngine:
             self.note("!! %s exited unexpectedly (code %s): %s" % (w.name, code, classify_error(tail)), "err")
             if self.crashes > 3 * max(1, self.workers_target) + 3:
                 self.error = "Nuke keeps crashing (%d times). See the worker logs." % self.crashes
-                self.stop("Render stopped: " + self.error)
+                self.stop("Render stopped: " + self.error, seg="failed")
                 self.state = "failed"
 
     # ---- movie output ---------------------------------------------------------
@@ -6640,8 +6676,8 @@ class FramesModel(QtCore.QAbstractTableModel):
 
     @staticmethod
     def _problem(fr):
-        return (fr.state in ("bad", "failed") or fr.small or pixels_broken(fr) or fr.same_as is not None
-                or (fr.state == "queued" and bool(fr.checks)))  # found broken on disk, to render again
+        # found broken on disk, to render again; a whole one waiting to render again is no problem (1.0.49)
+        return fr.state == "failed" or frame_broken(fr) or fr.small or pixels_broken(fr) or fr.same_as is not None
 
     def touch(self):
         """Row by row, not a reset: what you selected stays selected while frames come in."""
@@ -6687,9 +6723,9 @@ class FramesModel(QtCore.QAbstractTableModel):
                 if f not in self.engine.frames:
                     return "not in Framerange"
                 if fr.state == "queued":
-                    if fr.checks:
+                    if frame_broken(fr):  # not a whole one Check frames found while it waits to render again (1.0.49)
                         return "broken on disk"
-                    return "on disk, queued again" if fr.old is not None else "not on disk"
+                    return "on disk, queued again" if fr.old is not None or fr.checks else "not on disk"
                 return fr.state
             if col == 2:  # a rendered one: the chunk that did it, none if it was found on disk; the plan may have changed since
                 return (fr.ran_in or "") if fr.state in ("done", "bad", "skipped") else fr.chunk or ""
@@ -6724,8 +6760,7 @@ class FramesModel(QtCore.QAbstractTableModel):
                 return QtGui.QColor(C["small"])
             return QtGui.QColor(C["failed"] if pixels_broken(fr) or fr.same_as is not None else C["done"])
         if role == QtCore.Qt.ForegroundRole and col in (1, 6):
-            if fr.state in ("bad", "failed") or (col == 1 and (pixels_broken(fr) or fr.same_as is not None
-                                                               or (fr.state == "queued" and fr.checks))):
+            if fr.state == "failed" or frame_broken(fr) or (col == 1 and (pixels_broken(fr) or fr.same_as is not None)):
                 return QtGui.QColor(C["failed"])
             if fr.small:
                 return QtGui.QColor(C["small"])

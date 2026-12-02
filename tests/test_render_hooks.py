@@ -121,6 +121,23 @@ check("every frame knows its per-frame hooks", all(fr.hooks == {"beforeFrameRend
 check("the Log sums them up at the end", bool(log_lines(e, "beforeFrameRender on the Write: 24 frames, 0.01 s"))
       and bool(log_lines(e, "afterFrameRender on the Write: 24 frames, 0.02 s")), log_lines(e, "on the Write"))
 
+say("A frame tried again in its Nuke runs beforeRender again (1.0.47): a block where it ran, the chunk keeps its start")
+import io
+w = next(iter(e.workers.values()))
+saved = (w.state, w.log, w.segments, w.frame)
+t0 = time.time() - 20
+w.state, w.log, w.frame = "busy", io.StringIO(), 1005
+w.segments = [["load", "loading", t0, t0 + 5, "done"], ["before", "beforeRender 0.01 s", t0 + 5, t0 + 6, "done"],
+              ["chunk", "C01", t0 + 6, None, "rendering"]]
+e._on_line(w, "JKR BEFORE 1 0.01" + chr(10), at=t0 + 15)
+e._on_line(w, "JKR BEFORE 1 0.01" + chr(10), at=t0 + 19)
+chunk = w.segments[-1]
+again = [s for s in w.segments if s[0] == "before"][1:]
+check("the chunk's block still starts after the first hooks", chunk[0] == "chunk" and chunk[2] == t0 + 6, w.segments)
+check("two small blocks for the two tries again", len(again) == 2 and all(s[3] - s[2] < 1 for s in again), again)
+check("the Log says why", len(log_lines(e, "again, to try frame 1005 again")) == 2, log_lines(e, "again"))
+w.state, w.log, w.segments, w.frame = saved
+
 say("A beforeRender of a moment still shows on the timeline: a block at least HOOK_BLOCK px wide")
 for x in list(win.manager.engines):
     win._close_card(x)

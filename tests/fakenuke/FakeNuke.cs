@@ -9,6 +9,7 @@
 //   FAKE_CRASH_FRAME  the process exits without a word when it starts this frame, the first time only (a crash mid-chunk)
 //   FAKE_FAIL_FRAMES  frames (1005,1007) that throw every time: JKR FAIL, as the worker after its three tries
 //   FAKE_FLAKY_FRAMES frames that throw the first time only
+//   FAKE_MISSING      with FAKE_FAIL_FRAMES: the frames fail as Nuke does on a missing file, Read7 reading this path
 //   FAKE_BEFORE_SECS  beforeRender hooks taking that long before the process's first frame: JKR BEFORE 1 <secs>
 //   FAKE_FRAME_HOOKS  1: the Write's per-frame hooks, JKR FRAMEHOOKS <frame> beforeFrameRender=0.010 afterFrameRender=0.020
 //   FAKE_HOOKS        afterRender hooks the script holds (JKR HOOKS; 0 in Test this script, as the worker). AFTER adds a
@@ -171,6 +172,15 @@ class FakeNuke
                         string fmark = Path.Combine(Path.GetDirectoryName(pattern), ".fake_flaky_" + f);
                         failNow = !File.Exists(fmark);
                         if (failNow) File.WriteAllText(fmark, "");
+                    }
+                    string missing = Environment.GetEnvironmentVariable("FAKE_MISSING") ?? "";
+                    if (failNow && missing.Length > 0)  // as Nuke when a Read's file is not there
+                    {
+                        string err = "Read7: " + missing + ": Read error: No such file or directory";
+                        Console.Out.Write("[11:09.45] ERROR: " + err + "\n");
+                        Say("FAIL " + c[1] + " " + f + " " + err);
+                        failed = true;
+                        break;
                     }
                     if (failNow)
                     {
