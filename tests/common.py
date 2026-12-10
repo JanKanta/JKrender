@@ -84,6 +84,9 @@ def start(settings=None, clean=True, qt=True):
     if qt:
         from PySide6 import QtWidgets
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        # Tests show no windows: a question offscreen waits for ever. Closing a window while Check frames or Check pixels
+        # still goes asks since 1.0.53 (test_fresh_nuke hung there); a test that wants another answer sets its own.
+        QtWidgets.QMessageBox.question = staticmethod(lambda *a, **k: QtWidgets.QMessageBox.Yes)
     return jk, app
 
 

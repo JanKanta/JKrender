@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""JKrender 1.0.50 — one Nuke render, split into chunks across several Nuke processes.
+"""JKrender 1.0.55 — one Nuke render, split into chunks across several Nuke processes.
 
 Started by the Nuke integration with a job file:  python JKrender.py <render folder>/job.json
 
@@ -54,7 +54,7 @@ try:
 except ImportError:
     psutil = None
 
-APP_VERSION = "1.0.50"
+APP_VERSION = "1.0.55"
 HOME_DIR = Path.home() / ".nuke" / "JKrender" / "settings"  # settings and state, per user, beside the program where Nuke installs it
 OLD_HOMES = (Path.home() / ".nuke" / "JKrender", Path.home() / ".jkrender")  # where they were in 0.93 (newer, so first), and before
 SETTINGS_FILE = HOME_DIR / "settings.json"
@@ -1546,6 +1546,62 @@ def _exr_beauty(f):
     return None
 
 
+HOLES_GRID = 32  # the format split into 32 x 32 cells for the black-under-alpha map (1.0.51)
+PARTLY_BLACK_SHARE = 0.01  # a frame black under its alpha where both neighbours have an image, on at least this share
+PARTLY_BLACK_MIN = 256  # ... of its alpha and this many pixels, is partly black (1.0.51)
+
+
+def _holes(rgb, alpha, data_window, display_window):
+    """Where a frame's RGB is exactly 0 while its alpha is not (1.0.51): an int32 array [covered, black] x cells, the cells
+    a HOLES_GRID x HOLES_GRID grid over the format, covered = pixels with alpha (all of them when there is no alpha). Two
+    small arrays (8 KB a frame), not a dict of lists: a dict held about 170 KB a frame, 340 MB for 2000 frames (1.0.52). A Nuke render that
+    lost a part of its picture (a frame came out with the bottom of an element black, its alpha whole) passed every other
+    check: not black, not one colour, not the same as another, not small. Judged against the neighbours, see _on_pixels."""
+    import numpy as np
+
+    (dx0, dy0), (dx1, dy1) = data_window
+    (fx0, fy0), (fx1, fy1) = display_window
+    fw, fh = max(1, int(fx1) - int(fx0) + 1), max(1, int(fy1) - int(fy0) + 1)
+    h, w = rgb[0].shape[:2]
+    xs = np.clip((np.arange(w) + int(dx0) - int(fx0)) * HOLES_GRID // fw, 0, HOLES_GRID - 1)
+    ys = np.clip((np.arange(h) + int(dy0) - int(fy0)) * HOLES_GRID // fh, 0, HOLES_GRID - 1)
+    # the cells as runs of rows and columns: sums by np.add.reduceat, far quicker than a count per pixel
+    rs, cs = np.flatnonzero(np.r_[True, ys[1:] != ys[:-1]]), np.flatnonzero(np.r_[True, xs[1:] != xs[:-1]])
+    ids = ys[rs][:, None] * HOLES_GRID + xs[cs][None, :]
+
+    def per_cell(mask):
+        return np.add.reduceat(np.add.reduceat(mask.astype(np.int32), rs, axis=0), cs, axis=1)
+
+    if alpha is None:
+        cover = np.diff(np.r_[rs, h])[:, None] * np.diff(np.r_[cs, w])[None, :]
+    else:
+        covered = alpha != 0
+        cover = per_cell(covered)
+    black = rgb[0] == 0
+    for p in rgb[1:]:
+        if not black.any():  # most frames: no exactly black pixel in R, so no need to look at G and B
+            break
+        black &= p == 0
+    if alpha is not None:
+        black &= covered
+    dead = per_cell(black) if black.any() else np.zeros_like(cover)
+    out = np.zeros((2, HOLES_GRID * HOLES_GRID), np.int32)
+    np.add.at(out[0], ids.ravel(), cover.ravel())
+    np.add.at(out[1], ids.ravel(), dead.ravel())
+    return out
+
+
+def partly_black(holes, neighbours):
+    """Pixels of a frame black under its alpha where its neighbours (one or two) have a picture, or 0: per cell, the black
+    beyond what the neighbours have black there, only as far as each neighbour has that much live picture there. A held
+    black holdout is black in the neighbours too; an element that moves into the cell is not live in the neighbours there."""
+    import numpy as np
+
+    extra = holes[1] - np.max([n[1] for n in neighbours], axis=0)
+    live = np.min([n[0] - n[1] for n in neighbours], axis=0)
+    return int(np.clip(np.minimum(extra, live), 0, None).sum())
+
+
 def check_pixels(paths):
     """What only the pixels can tell, for one frame: {"nan", "inf", "hash", "blank", "props"}, or {"error"}, or with
     "no_rgb" for a frame of other layers only. RGB only (1.0.26): NaN and inf, black or one-colour frames and frames the same
@@ -1557,6 +1613,11 @@ def check_pixels(paths):
     nan = inf = 0
     blank, props = None, {}
     exr_without_rgb = judged = 0
+    holes = []
+
+    def add_holes(more):
+        holes[:] = [holes[0] + more] if holes else [more]
+
     try:
         for path in paths:
             if path.lower().endswith(".exr"):
@@ -1576,6 +1637,8 @@ def check_pixels(paths):
                     judged += 1
                     props["bit depth"] = " ".join(sorted({str(p.dtype) for p in rgb}))
                     blank = blank or _blank(planes)
+                    alpha = planes["RGBA"].pixels[:, :, 3] if "RGBA" in planes else (planes["A"].pixels if "A" in planes else None)
+                    add_holes(_holes(rgb, alpha, part["dataWindow"], part.get("displayWindow", header["displayWindow"])))
                     # where the pixels sit: a moving element with the same pixels in a moved bbox is not the same frame
                     digest.update(repr(tuple(int(v) for xy in part["dataWindow"] for v in xy)).encode())
                     for pixels in rgb:
@@ -1599,6 +1662,10 @@ def check_pixels(paths):
                 planes = {n: _Plane(pixels[:, :, i]) for i, n in enumerate(names)}
                 jpeg = path.lower().endswith((".jpg", ".jpeg"))
                 blank = blank or _blank(planes, tolerance=3 if jpeg else 0)
+                if not jpeg:  # a JPEG's black is not exactly 0
+                    h, w = pixels.shape[:2]
+                    rgb = [pixels[:, :, i] for i in range(min(3, pixels.shape[2]))]
+                    add_holes(_holes(rgb, planes["A"].pixels if "A" in planes else None, ((0, 0), (w - 1, h - 1)), ((0, 0), (w - 1, h - 1))))
             else:
                 judged += 1
                 with open(path, "rb") as f:
@@ -1609,7 +1676,8 @@ def check_pixels(paths):
         return {"error": str(exc)[:120]}
     if exr_without_rgb and not judged:
         return {"nan": 0, "inf": 0, "hash": None, "blank": None, "props": props, "no_rgb": True}
-    return {"nan": nan, "inf": inf, "hash": digest.hexdigest(), "blank": blank, "props": props}
+    return {"nan": nan, "inf": inf, "hash": digest.hexdigest(), "blank": blank, "props": props,
+            "holes": holes[0] if holes and holes[0][0].any() else None}
 
 
 def _exr_rgb(path, on_format=True):
@@ -3672,6 +3740,28 @@ class RenderEngine:
                 same.append(f)
             else:
                 first[fr.pixels["hash"]] = f
+        # partly black (1.0.51): black under its alpha where the frames on both sides have a picture
+        partly = {}
+        order = [f for f in sorted(self.frames) if f not in slate]
+        for i, f in enumerate(order):
+            px = self.frames[f].pixels
+            if not px or "error" in px:
+                continue
+            px.pop("partly", None)
+            if px.get("holes") is None or px.get("blank"):
+                continue
+            near = [self.frames[order[j]].pixels for j in (i - 1, i + 1) if 0 <= j < len(order)]
+            near = [n["holes"] for n in near if n and "error" not in n and n.get("holes") is not None and not n.get("blank")]
+            if not near:
+                continue
+            lost = partly_black(px["holes"], near)
+            cover = int(px["holes"][0].sum())
+            if lost >= PARTLY_BLACK_MIN and lost >= PARTLY_BLACK_SHARE * cover:
+                px["partly"] = max(1, int(round(100.0 * lost / cover)))
+                partly[f] = px["partly"]
+        if partly:
+            self.note("! %d frame(s) partly black where the frames around have a picture: %s. Worth a look; fine if it is meant to be." % (
+                len(partly), ", ".join("%d (%d %%)" % (f, p) for f, p in sorted(partly.items()))), "warn")
         if broken:
             self.note("!! NaN or inf pixels in %d frame(s): %s" % (len(broken), frames_to_spec(broken)), "err")
         if same:
@@ -3693,7 +3783,7 @@ class RenderEngine:
             self.note("Pixels: %d frame(s) hold no RGB, only other layers (%s), so their pixels are not judged; size and "
                       "compression still are" % (len(no_rgb), frames_to_spec(no_rgb)), "ev")
         judged = self.pixels_total - len(no_rgb) - sum(len(v) for v in errors.values())
-        if not broken and not same and not errors and not blank and not differs and not bare_slate and judged > 0:
+        if not broken and not same and not errors and not blank and not differs and not bare_slate and not partly and judged > 0:
             self.note("Pixels checked in %d frames (RGB): no NaN, no inf, no blank frame, none the same as another, all alike"
                       % judged, "ok")
 
@@ -4880,6 +4970,13 @@ def pixels_broken(fr):
     return bool(fr.pixels and (fr.pixels.get("nan") or fr.pixels.get("inf") or fr.pixels.get("blank") or fr.pixels.get("differs")))
 
 
+def pixels_warn(fr):
+    """A frame the pixel check finds worth a look, not broken: partly black (1.0.54, yellow as a small frame). A frame black
+    under its alpha where the frames around have a picture may be a fault (a Roto cache that went wrong) or meant (a light
+    off for one frame); the pixel check cannot tell, so it does not call it broken."""
+    return bool(fr.pixels and fr.pixels.get("partly") and not pixels_broken(fr) and fr.same_as is None)
+
+
 def pixels_note(fr):
     """Words for what the pixel check found in a frame, or ""."""
     notes = []
@@ -4888,6 +4985,8 @@ def pixels_note(fr):
         notes += ["%d inf" % fr.pixels["inf"]] if fr.pixels.get("inf") else []
         notes += [fr.pixels["blank"]] if fr.pixels.get("blank") else []
         notes += fr.pixels.get("differs") or []
+    if fr.pixels and fr.pixels.get("partly"):
+        notes.append("partly black (%d %%), check it" % fr.pixels["partly"])
     if fr.same_as is not None:
         notes.append("same as %d" % fr.same_as)
     return ", ".join(notes)
@@ -4896,7 +4995,7 @@ def pixels_note(fr):
 def frame_color(fr):
     if pixels_broken(fr) or fr.same_as is not None:
         return QtGui.QColor(C["failed"])
-    if fr.state in ("done", "skipped") and fr.small:
+    if fr.state in ("done", "skipped") and (fr.small or pixels_warn(fr)):
         return QtGui.QColor(C["small"])
     return QtGui.QColor(C.get(fr.state, C["queued"]))
 
@@ -6677,7 +6776,7 @@ class FramesModel(QtCore.QAbstractTableModel):
     @staticmethod
     def _problem(fr):
         # found broken on disk, to render again; a whole one waiting to render again is no problem (1.0.49)
-        return fr.state == "failed" or frame_broken(fr) or fr.small or pixels_broken(fr) or fr.same_as is not None
+        return fr.state == "failed" or frame_broken(fr) or fr.small or pixels_broken(fr) or pixels_warn(fr) or fr.same_as is not None
 
     def touch(self):
         """Row by row, not a reset: what you selected stays selected while frames come in."""
@@ -6758,11 +6857,13 @@ class FramesModel(QtCore.QAbstractTableModel):
                 return None
             if "error" in fr.pixels:
                 return QtGui.QColor(C["small"])
-            return QtGui.QColor(C["failed"] if pixels_broken(fr) or fr.same_as is not None else C["done"])
+            if pixels_broken(fr) or fr.same_as is not None:
+                return QtGui.QColor(C["failed"])
+            return QtGui.QColor(C["small"] if pixels_warn(fr) else C["done"])
         if role == QtCore.Qt.ForegroundRole and col in (1, 6):
             if fr.state == "failed" or frame_broken(fr) or (col == 1 and (pixels_broken(fr) or fr.same_as is not None)):
                 return QtGui.QColor(C["failed"])
-            if fr.small:
+            if fr.small or (col == 1 and pixels_warn(fr)):
                 return QtGui.QColor(C["small"])
             if fr.state in ("done", "skipped"):
                 return QtGui.QColor(C["done"])
@@ -7781,7 +7882,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "Off: a frame that came out broken counts as done until you press Check frames. Render still checks what is on disk before it starts.")
         self.c_pixels = toggle("check_pixels", True)
         row(gen, "Check pixels when a render ends", [self.c_pixels],
-            "In R, G and B only: NaN and inf, black, empty or one-colour frames, frames exactly the same as another; and a size,\n"
+            "In R, G and B only: NaN and inf, black, empty or one-colour frames, frames exactly the same as another, frames\n"
+            "partly black under their alpha where the frames around have a picture; and a size,\n"
             "bit depth or compression unlike the rest of the sequence, in the background. The other layers of a multi-layer EXR\n"
             "(AOVs, utility passes such as SmartVector, depth or normals) are not looked at; a frame of such layers only: no RGB.\n"
             "EXR, PNG, JPEG, TIFF and DPX (NaN and inf only in EXR, the others hold whole numbers); other formats: only frames that are the same.\n"
@@ -8242,7 +8344,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 b.setToolTip("Looks at the files of all frames again: there, not empty, whole and readable, and not far smaller than the rest.")
             if text == "Check pixels":
                 b.setToolTip("Looks at the RGB of every rendered frame, in the background: NaN and inf, black, empty or one-colour frames,\n"
-                             "frames exactly the same as another anywhere in the sequence, and a size, bit depth or compression unlike the rest.\n"
+                             "frames exactly the same as another anywhere in the sequence, frames partly black where the frames\n"
+                             "around have a picture, and a size, bit depth or compression unlike the rest.\n"
                              "The other layers of a multi-layer EXR (AOVs, utility passes) are not looked at.")
         self.b_delete = b
         self.b_delete.setToolTip("Delete rendered frames of this render from disk: a frame range, or all of them")
@@ -8950,6 +9053,7 @@ class MainWindow(QtWidgets.QMainWindow):
             bad = sum(1 for fr in frames if fr.state == "bad")
             small = sum(1 for fr in frames if fr.small)
             pixels = sum(1 for fr in frames if pixels_broken(fr) or fr.same_as is not None)
+            partly = sum(1 for fr in frames if pixels_warn(fr))
             unchecked = sum(1 for fr in frames if not fr.checks)
             if bad:
                 self._banner("%s, but %d frame(s) are broken on disk. Output: Problems, select them, right-click → Render again."
@@ -8969,7 +9073,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     text += " Checking pixels…"
                 if small:
                     text += " %d frame(s) are much smaller than the rest; worth a look." % small
-                self._banner(text, C["small"] if unchecked or small else C["done"])
+                if partly:
+                    text += " %d frame(s) partly black where the frames around have a picture; worth a look." % partly
+                self._banner(text, C["small"] if unchecked or small or partly else C["done"])
         elif e.notice and e.state in ("rendering", "paused"):
             self._banner(e.notice[0], {"ok": C["done"], "warn": C["small"], "bad": C["failed"]}[e.notice[1]])
         elif e.state == "waiting":
@@ -9104,6 +9210,7 @@ class MainWindow(QtWidgets.QMainWindow):
             not_read = sum(1 for fr in e.frames.values() if fr.pixels and "error" in fr.pixels)
             no_rgb = sum(1 for fr in e.frames.values() if fr.pixels and fr.pixels.get("no_rgb"))
             broken_pixels = sum(pixels_broken(fr) or fr.same_as is not None for fr in e.frames.values())
+            warn_pixels = sum(pixels_warn(fr) for fr in e.frames.values())
             sub = "%d checked%s" % (len(read), " · %d no RGB" % no_rgb if no_rgb else "")
             if not read and not not_read and not no_rgb and not self.settings.get("check_pixels", True):
                 sub = "off in Settings"
@@ -9111,6 +9218,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.t_check_pixels.show_state("checking", "%d of %d" % (e.pixels_total - e.pixels_pending, e.pixels_total), C["text"])
             elif broken_pixels:
                 self.t_check_pixels.show_state("%d bad" % broken_pixels, sub, C["failed"])
+            elif warn_pixels:
+                self.t_check_pixels.show_state("%d check it" % warn_pixels, sub + " · partly black", C["small"])
             elif not_read:
                 self.t_check_pixels.show_state("not read", "%d frames, see the Log" % not_read, C["small"])
             elif no_rgb and not read:  # utility passes only (1.0.26): nothing for the pixel check, and nothing wrong
@@ -10129,11 +10238,28 @@ class MainWindow(QtWidgets.QMainWindow):
         self.details.verticalScrollBar().setValue(bar)
 
     # ---- close --------------------------------------------------------------
+    def busy_text(self):
+        """What closing the window would cut short, in words, or "" (1.0.53): renders, and the checks of frames and
+        pixels that go on after a render (a pixel check of a long 4K sequence takes minutes). Before, only renders asked."""
+        running = self.manager.running()
+        idle = [e for e in self.manager.engines if e not in running]
+        pixels = [e for e in idle if e.pixels_pending > 0]
+        files = [e for e in idle if e.pending_checks > 0 and e not in pixels]
+        lines = []
+        if running:
+            lines.append("%d render(s) still running." % len(running))
+        if pixels:
+            lines.append("Check pixels still going in %d render(s)." % len(pixels))
+        if files:
+            lines.append("Check frames still going in %d render(s)." % len(files))
+        return "\n".join(lines)
+
     def closeEvent(self, event):
         running = self.manager.running()
-        if running and not self.exit_when_done:
+        busy = self.busy_text()
+        if busy and not self.exit_when_done:
             ask = QtWidgets.QMessageBox.question(
-                self, "JKrender", "%d render(s) still running.\n\nStop them and close?" % len(running),
+                self, "JKrender", busy + "\n\n" + ("Stop them and close?" if running else "Close anyway? The check stops unfinished."),
                 QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
             if ask != QtWidgets.QMessageBox.Yes:
                 event.ignore()

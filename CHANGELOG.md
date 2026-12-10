@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.55 — 2026-12-10
+
+- Check pixels finds frames that are partly black: RGB exactly 0 under an alpha that is still
+  there, where the frames before and after have a picture. Each frame is compared with the
+  frame before and the frame after it. A Roto cache gone wrong can leave a frame like that,
+  and it passed every other check. Such a frame shows yellow, "partly black (23 %), check it",
+  and stays in Output > Problems. It is a warning, not an error: it may be meant, like a light
+  that goes off for one frame.
+- Closing the window while Check pixels or Check frames is still going asks first, as a
+  running render does. No keeps the window open.
+
 ## 1.0.50 — 2026-12-02
 
 - A file the script reads is missing: the render stops at the first failed frame, and the bar says which Read and

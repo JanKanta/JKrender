@@ -119,4 +119,66 @@ win, e = engine_with("sizes", sizes, lambda size, p: write_exr(p, size=size))
 notes = run_pixels(e)
 lines = [n for n in notes if "differ" in n]
 check("two frames of another size: one line naming both", len(lines) == 1 and "2 frames (1004-1005)" in lines[0], notes)
+
+
+def write_rgba(spec, path):
+    """An element with alpha on a larger format (bbox in a data window). spec: "ok", "cut" (the bottom quarter of its RGB
+    black, alpha whole: what a Nuke render left in a frame), "hold" (a black holdout under alpha, in every frame), or
+    ("move", x) (the element shifted right by x)."""
+    w, h = 40, 32
+    rgba = np.zeros((h, w, 4), np.float16)
+    rgba[:, :, :3] = (0.05 + 0.9 * rng.random((h, w, 3))).astype(np.float16)
+    rgba[:, :, 3] = 1
+    if spec == "hold":
+        rgba[4:12, 4:20, :3] = 0
+    if spec == "cut":
+        rgba[3 * h // 4:, :, :3] = 0
+    x0 = 30 + (spec[1] if isinstance(spec, tuple) else 0)
+    header = {"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.scanlineimage,
+              "displayWindow": ((0, 0), (199, 99)), "dataWindow": ((x0, 20), (x0 + w - 1, 20 + h - 1))}
+    OpenEXR.File(header, {"RGBA": rgba}).write(path)
+    return path
+
+
+say("Partly black (1.0.51): RGB black under a whole alpha where the frames around have a picture")
+r = jk.check_pixels([write_rgba("ok", d + "/el.exr")])
+check("an element with alpha gets a map of where it is", r.get("holes") is not None and int(r["holes"][0].sum()) == 40 * 32
+      and r["holes"].nbytes <= 8192, repr(r.get("holes")))
+win, e = engine_with("partly", ["ok", "ok", "cut", "ok", "ok"], write_rgba)
+notes = run_pixels(e)
+check("the frame with the black bottom: partly black", e.frames[1003].pixels.get("partly") and jk.pixels_warn(e.frames[1003]),
+      e.frames[1003].pixels.get("partly"))
+check("... a warning, yellow, not broken (1.0.54): it may be meant", not jk.pixels_broken(e.frames[1003])
+      and jk.frame_color(e.frames[1003]).name() == jk.C["small"])
+check("... and in Problems", jk.FramesModel._problem(e.frames[1003]))
+check("the Log line is a warning, not an error", any("  ! 1 frame(s) partly black" in n for n in notes), notes)
+check("its neighbours are not", not any(e.frames[f].pixels.get("partly") for f in (1001, 1002, 1004, 1005)))
+check("the Log names it, as one that may be meant", any("partly black" in n and "1003" in n and "meant to be" in n for n in notes), notes)
+check("the Output list says so", "partly black" in jk.pixels_note(e.frames[1003]), jk.pixels_note(e.frames[1003]))
+win, e = engine_with("partly_last", ["ok", "ok", "ok", "ok", "cut"], write_rgba)
+run_pixels(e)
+check("the last frame, one neighbour: found too", e.frames[1005].pixels.get("partly"), e.frames[1005].pixels.get("partly"))
+win, e = engine_with("hold", ["hold"] * 5, write_rgba)
+notes = run_pixels(e)
+check("a black holdout in every frame: nothing", not any(fr.pixels.get("partly") for fr in e.frames.values()), notes)
+win, e = engine_with("move", [("move", x) for x in (0, 25, 50, 75, 100)], write_rgba)
+notes = run_pixels(e)
+check("an element moving across the format: nothing", not any(fr.pixels.get("partly") for fr in e.frames.values()), notes)
+check("... and the Log says all is well", any("Pixels checked in 5 frames" in n for n in notes), notes)
+
+say("Closing the window while Check pixels still goes asks first (1.0.53); before, only a running render did")
+from PySide6 import QtWidgets, QtGui
+asked = []
+QtWidgets.QMessageBox.question = staticmethod(lambda *a, **k: (asked.append(a[2]), QtWidgets.QMessageBox.No)[1])
+win, e = engine_with("closing", ["ok"] * 3, write_rgba)
+check("nothing going: nothing to ask", win.busy_text() == "", win.busy_text())
+e.pixels_pending = 3
+event = QtGui.QCloseEvent()
+win.closeEvent(event)
+check("pixels still checked: it asks, naming Check pixels", asked and "Check pixels still going" in asked[-1], asked)
+check("... and No keeps the window open", not event.isAccepted())
+e.pixels_pending = 0
+e.pending_checks = 2
+check("Check frames still going: named too", "Check frames still going" in win.busy_text(), win.busy_text())
+e.pending_checks = 0
 finish()

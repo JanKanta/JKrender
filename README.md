@@ -5,7 +5,7 @@ on one PC, checks every frame it writes, and keeps the PC from running out of me
 
 ![JKrender with four renders: three rendering side by side and one done, the frame preview, the timeline of every Nuke process and the system monitor](docs/screenshot.png)
 
-**Version 1.0.50** · Nuke 13+ · Windows · macOS · Linux
+**Version 1.0.55** · Nuke 13+ · Windows · macOS · Linux
 
 📘 Manual: [English](docs/JKrender_manual_en.pdf) · [Čeština](docs/JKrender_manual_cz.pdf) · [Deutsch](docs/JKrender_manual_de.pdf) · [Español](docs/JKrender_manual_es.pdf) · [Polski](docs/JKrender_manual_pl.pdf) · [Русский](docs/JKrender_manual_ru.pdf)
 
